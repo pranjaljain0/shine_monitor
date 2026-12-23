@@ -5,7 +5,7 @@ Home Assistant custom integration (HACS-compatible) for monitoring solar power p
 - **Domain:** `shine_monitor` (`const.py`)
 - **Repository:** `https://github.com/pranjaljain0/shine_monitor` (MIT License)
 - **Codeowner:** `@pranjaljain0`
-- **Manifest Version:** `1.1.0` (previous git tags: `v1.0.0`, `v1.0.1`)
+- **Manifest Version:** `1.2.0` (git tags: `v1.0.0`, `v1.0.1`, `v1.2.0`)
 - **Minimum Home Assistant:** `2024.12.0` (`manifest.json` & `hacs.json`)
 - **IoT Class:** `cloud_polling`
 - **Platforms:** `sensor`, `binary_sensor`
@@ -25,7 +25,7 @@ Home Assistant custom integration (HACS-compatible) for monitoring solar power p
 │   ├── coordinator.py       # DataUpdateCoordinator (core + optional plant/device polling)
 │   ├── entity.py            # Shared DeviceInfo helpers & ShineMonitorPlantEntity base
 │   ├── logo.png             # Integration logo
-│   ├── manifest.json        # HA integration metadata (v1.1.0)
+│   ├── manifest.json        # HA integration metadata (v1.2.0)
 │   ├── sensor.py            # Core, optional plant-level, and dynamic device telemetry sensors
 │   ├── strings.json         # Base UI strings
 │   └── translations/en.json # English config/options flow labels & errors
@@ -123,7 +123,7 @@ No CI workflow or committed test suite exists in this repo yet.
 - **Plain HTTP:** ShineMonitor public API uses `http://api.shinemonitor.com/public/`.
 - **Non-standard manifest key:** `manifest.json` retains `"homeassistant"` and `"logo"` keys from the original repo (strict `hassfest` validation flags unknown manifest keys if added in CI).
 - **Dynamic entity registration after startup:** Devices/collectors discovered after the initial refresh are picked up on entry reload.
-- **Local `main` branch:** Previously noted behind `origin/main` (`v1.0.1`); active work is on `dev`.
+- **Git history note:** Tracked `__pycache__/` files were removed from `dev`/`main` (still present in initial commit `19830b0` unless history is rewritten). Both `dev` and `main` are synced at `v1.2.0`.
 
 ## Guidelines for Future Changes
 
