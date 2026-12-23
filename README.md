@@ -2,16 +2,32 @@
 
 <img src="custom_components/shine_monitor/logo.png" alt="Shine Monitor Logo" width="200"/>
 
-Shine Monitor integration for Home Assistant. This integration allows you to monitor your solar power productiona and environmental impact using Shine Monitor.
+Shine Monitor integration for Home Assistant. This integration allows you to monitor your solar power production, energy totals, inverter telemetry, device health, and environmental impact using the Shine Monitor cloud API.
 
 ## Features
 
-- Current Solar Power
-- Total Solar Production
-- Solar Profit
-- Coal Saving
-- CO2 Reduction
-- SO2 Reduction
+### Core Plant Sensors (always created)
+- **Current Solar Production** (`kW`)
+- **Daily Solar Production** (`kWh`) — preserves `unique_id` suffix `_total_energy` for backward compatibility
+- **Solar Profit** (uses API-reported currency when available, defaulting to `₹`)
+- **Coal Saving** (`kg`)
+- **CO2 Reduction** (`kg`)
+- **SO2 Reduction** (`kg`)
+- **Last Updated** (diagnostic timestamp of the last successful refresh)
+
+### Additional Sensors & Binary Sensors (automatically created when supported by your portal/inverter)
+- **Monthly / Yearly / Lifetime Solar Production** (`kWh`)
+- **Total Solar Profit** & **Trees Saved**
+- **Installed Capacity** (`kW`, diagnostic)
+- **Plant Online** & **Datalogger/Collector Online** (`connectivity` binary sensors)
+- **Active Warnings** count sensor & per-device **Warning** (`problem` binary sensor with warning details in attributes)
+- **Dynamic Inverter Telemetry** (only for metrics actually reported by your device):
+  - PV power, PV1/PV2 voltage, current, and power
+  - Battery SoC, power, voltage, current, and daily charge/discharge energy
+  - Grid power, voltage, frequency, and total import/export energy
+  - Load power, output power, and inverter temperature
+
+All entities are grouped under Plant, Datalogger, and Inverter devices in Home Assistant.
 
 ## Installation
 
@@ -19,7 +35,7 @@ Shine Monitor integration for Home Assistant. This integration allows you to mon
 
 1. Download the `shine_monitor` folder from this repository.
 2. Copy the `shine_monitor` folder to your Home Assistant's `custom_components` directory.
-3. Restart Home Assistant.d
+3. Restart Home Assistant.
 
 ### HACS Installation
 
@@ -33,26 +49,26 @@ Shine Monitor integration for Home Assistant. This integration allows you to mon
 
 ## Configuration
 
-1. Go to Configuration > Integrations.
-2. Click on "Add Integration" and search for "Shine Monitor".
-3. Follow the setup instructions to authenticate and select your plant.
+1. Go to **Settings > Devices & Services**.
+2. Click **Add Integration** and search for **Shine Monitor**.
+3. Enter your credentials and select your plant.
+
+To update credentials later, open the integration's **Configure** (options) dialog.
 
 ## Required Fields
 
-Before getting the data, you need to fill in the following fields:
-
 - `username`: Your Shine Monitor username.
 - `password`: Your Shine Monitor password.
-- `company_id`: Your company ID.
+- `company_key`: Your company key (often shown as `company-key` or company ID in the login request).
 
-### How to Get the Company ID
+### How to Get the Company Key
 
 1. Open your web browser and go to your Shine Monitor login page.
 2. Open the developer tools (usually by pressing `F12` or `Ctrl+Shift+I`).
 3. Go to the "Network" tab.
 4. Log in to your Shine Monitor account.
 5. Look for the authentication request sent to `*.shinemonitor.com`.
-6. The `company_id` will be included in the authentication request.
+6. The `company-key` parameter is included in the authentication request.
 
 ## Screenshots
 

@@ -1,11 +1,33 @@
+"""Config flow for the Shine Monitor integration."""
+
+from __future__ import annotations
+
+import logging
+from typing import Any
+
 import voluptuous as vol
 from homeassistant import config_entries
+from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import callback
-import hashlib
-import time
-import aiohttp
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from .const import DOMAIN
+from .api import (
+    ShineMonitorAuthError,
+    ShineMonitorConnectionError,
+    ShineMonitorError,
+    authenticate,
+    fetch_plants,
+)
+from .const import (
+    CONF_COMPANY_KEY,
+    CONF_PLANT_ID,
+    CONF_PLANT_NAME,
+    CONF_SECRET,
+    CONF_TOKEN,
+    DOMAIN,
+)
+
+_LOGGER = logging.getLogger(__name__)
 
 
 class ShineMonitorConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -13,42 +35,55 @@ class ShineMonitorConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     VERSION = 1
 
-    def __init__(self):
+    def __init__(self) -> None:
         """Initialize flow."""
-        self.plants = []
-        self.auth_info = {}
+        self.plants: list[dict[str, Any]] = []
+        self.auth_info: dict[str, Any] = {}
 
-    async def async_step_user(self, user_input=None):
-        """Handle the initial step."""
-        errors = {}
+    async def async_step_user(
+        self, user_input: dict[str, Any] | None = None
+    ) -> config_entries.ConfigFlowResult:
+        """Handle the initial credentials step."""
+        errors: dict[str, str] = {}
 
         if user_input is not None:
+            session = async_get_clientsession(self.hass)
             try:
-                plants, token, secret = await self._authenticate(
-                    user_input["username"],
-                    user_input["password"],
-                    user_input["company_key"],
+                token, secret = await authenticate(
+                    session,
+                    user_input[CONF_USERNAME],
+                    user_input[CONF_PASSWORD],
+                    user_input[CONF_COMPANY_KEY],
                 )
-
-                self.auth_info = {
-                    "username": user_input["username"],
-                    "password": user_input["password"],
-                    "company_key": user_input["company_key"],
-                    "token": token,
-                    "secret": secret,
-                }
-                self.plants = plants
-
-                return await self.async_step_plant()
-
-            except Exception as e:
-                errors["base"] = str(e)
+                plants = await fetch_plants(session, token, secret)
+                if not plants:
+                    errors["base"] = "no_plants"
+                else:
+                    self.auth_info = {
+                        CONF_USERNAME: user_input[CONF_USERNAME],
+                        CONF_PASSWORD: user_input[CONF_PASSWORD],
+                        CONF_COMPANY_KEY: user_input[CONF_COMPANY_KEY],
+                        CONF_TOKEN: token,
+                        CONF_SECRET: secret,
+                    }
+                    self.plants = plants
+                    return await self.async_step_plant()
+            except ShineMonitorAuthError:
+                errors["base"] = "invalid_auth"
+            except ShineMonitorConnectionError:
+                errors["base"] = "cannot_connect"
+            except ShineMonitorError:
+                _LOGGER.exception("ShineMonitor API error during setup")
+                errors["base"] = "unknown"
+            except Exception:
+                _LOGGER.exception("Unexpected error during ShineMonitor setup")
+                errors["base"] = "unknown"
 
         data_schema = vol.Schema(
             {
-                vol.Required("username"): str,
-                vol.Required("password"): str,
-                vol.Required("company_key"): str,
+                vol.Required(CONF_USERNAME): str,
+                vol.Required(CONF_PASSWORD): str,
+                vol.Required(CONF_COMPANY_KEY): str,
             }
         )
 
@@ -56,9 +91,11 @@ class ShineMonitorConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             step_id="user", data_schema=data_schema, errors=errors
         )
 
-    async def async_step_plant(self, user_input=None):
+    async def async_step_plant(
+        self, user_input: dict[str, Any] | None = None
+    ) -> config_entries.ConfigFlowResult:
         """Handle plant selection."""
-        errors = {}
+        errors: dict[str, str] = {}
 
         if user_input is not None:
             selected_plant = next(
@@ -71,12 +108,16 @@ class ShineMonitorConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             )
 
             if selected_plant:
+                plant_id = str(selected_plant["pid"])
+                await self.async_set_unique_id(plant_id)
+                self._abort_if_unique_id_configured()
+
                 return self.async_create_entry(
                     title=f"Shine Monitor - {selected_plant['name']}",
                     data={
                         **self.auth_info,
-                        "plant_id": selected_plant["pid"],
-                        "plant_name": selected_plant["name"],
+                        CONF_PLANT_ID: selected_plant["pid"],
+                        CONF_PLANT_NAME: selected_plant["name"],
                     },
                 )
 
@@ -92,90 +133,74 @@ class ShineMonitorConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             step_id="plant", data_schema=plant_schema, errors=errors
         )
 
-    async def _authenticate(self, username, password, company_key):
-        """Authenticate and get plants list."""
-        salt = str(int(time.time() * 1000))
-        hashed_password = hashlib.sha1(password.encode("utf-8")).hexdigest()
-        auth_action = f"&action=auth&usr={username}&company-key={company_key}"
-        auth_sign_string = salt + hashed_password + auth_action
-        auth_sign = hashlib.sha1(auth_sign_string.encode("utf-8")).hexdigest()
-        auth_url = f"http://api.shinemonitor.com/public/?sign={auth_sign}&salt={salt}{auth_action}"
-
-        async with aiohttp.ClientSession() as session:
-            try:
-                response = await session.get(auth_url)
-                if response.status == 200:
-                    data = await response.json()
-                    if data.get("err") == 0:
-                        token = data["dat"]["token"]
-                        secret = data["dat"]["secret"]
-
-                        # Fetch plants list
-                        plants = await self._fetch_plants(token, secret)
-                        return plants, token, secret
-                    else:
-                        raise Exception(f"Authentication failed: {data.get('desc')}")
-                else:
-                    raise Exception(
-                        f"Authentication request failed with status {response.status}"
-                    )
-            except Exception as e:
-                raise Exception(f"Error during authentication: {str(e)}")
-
-    async def _fetch_plants(self, token, secret):
-        """Fetch plants list."""
-        salt = str(int(time.time() * 1000))
-        action = "&action=queryPlants"
-        sign_string = salt + secret + token + action
-        sign = hashlib.sha1(sign_string.encode("utf-8")).hexdigest()
-        url = f"http://api.shinemonitor.com/public/?sign={sign}&token={token}&salt={salt}{action}"
-
-        async with aiohttp.ClientSession() as session:
-            response = await session.get(url)
-            if response.status == 200:
-                data = await response.json()
-                if data.get("err") == 0:
-                    return data["dat"]["plant"]
-                else:
-                    raise Exception(f"Failed to fetch plants: {data.get('desc')}")
-            else:
-                raise Exception(f"Plants request failed with status {response.status}")
-
     @staticmethod
     @callback
-    def async_get_options_flow(config_entry):
-        return ShineMonitorOptionsFlowHandler(config_entry)
+    def async_get_options_flow(
+        config_entry: config_entries.ConfigEntry,
+    ) -> ShineMonitorOptionsFlowHandler:
+        """Return the options flow handler."""
+        return ShineMonitorOptionsFlowHandler()
 
 
 class ShineMonitorOptionsFlowHandler(config_entries.OptionsFlow):
     """Handle Shine Monitor options."""
 
-    def __init__(self, config_entry):
-        """Initialize options flow."""
-        self.config_entry = config_entry
-
-    async def async_step_init(self, user_input=None):
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> config_entries.ConfigFlowResult:
         """Manage the options."""
-        return await self.async_step_user()
+        return await self.async_step_user(user_input)
 
-    async def async_step_user(self, user_input=None):
-        """Handle a flow initialized by the user."""
+    async def async_step_user(
+        self, user_input: dict[str, Any] | None = None
+    ) -> config_entries.ConfigFlowResult:
+        """Handle credential updates."""
+        errors: dict[str, str] = {}
+
         if user_input is not None:
-            return self.async_create_entry(title="", data=user_input)
+            session = async_get_clientsession(self.hass)
+            try:
+                token, secret = await authenticate(
+                    session,
+                    user_input[CONF_USERNAME],
+                    user_input[CONF_PASSWORD],
+                    user_input[CONF_COMPANY_KEY],
+                )
+                self.hass.config_entries.async_update_entry(
+                    self.config_entry,
+                    data={
+                        **self.config_entry.data,
+                        CONF_TOKEN: token,
+                        CONF_SECRET: secret,
+                    },
+                )
+                return self.async_create_entry(title="", data=user_input)
+            except ShineMonitorAuthError:
+                errors["base"] = "invalid_auth"
+            except ShineMonitorConnectionError:
+                errors["base"] = "cannot_connect"
+            except Exception:
+                _LOGGER.exception("Unexpected error updating ShineMonitor options")
+                errors["base"] = "unknown"
+
+        current_username = self.config_entry.options.get(
+            CONF_USERNAME, self.config_entry.data.get(CONF_USERNAME, "")
+        )
+        current_password = self.config_entry.options.get(
+            CONF_PASSWORD, self.config_entry.data.get(CONF_PASSWORD, "")
+        )
+        current_company_key = self.config_entry.options.get(
+            CONF_COMPANY_KEY, self.config_entry.data.get(CONF_COMPANY_KEY, "")
+        )
 
         return self.async_show_form(
             step_id="user",
             data_schema=vol.Schema(
                 {
-                    vol.Required(
-                        "username", default=self.config_entry.data.get("username")
-                    ): str,
-                    vol.Required(
-                        "password", default=self.config_entry.data.get("password")
-                    ): str,
-                    vol.Required(
-                        "company_key", default=self.config_entry.data.get("company_key")
-                    ): str,
+                    vol.Required(CONF_USERNAME, default=current_username): str,
+                    vol.Required(CONF_PASSWORD, default=current_password): str,
+                    vol.Required(CONF_COMPANY_KEY, default=current_company_key): str,
                 }
             ),
+            errors=errors,
         )
