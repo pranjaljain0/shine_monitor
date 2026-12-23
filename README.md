@@ -4,6 +4,10 @@
 
 Shine Monitor integration for Home Assistant. This integration allows you to monitor your solar power production, energy totals, inverter telemetry, device health, and environmental impact using the Shine Monitor cloud API.
 
+- **Latest Release:** `v1.2.0`
+- **Minimum Home Assistant:** `2024.12.0`
+- **Polling Interval:** 5 minutes (automatic token re-authentication every 24 hours; device discovery refreshed hourly)
+
 ## Features
 
 ### Core Plant Sensors (always created)
@@ -69,6 +73,27 @@ To update credentials later, open the integration's **Configure** (options) dial
 4. Log in to your Shine Monitor account.
 5. Look for the authentication request sent to `*.shinemonitor.com`.
 6. The `company-key` parameter is included in the authentication request.
+
+## Updating & Compatibility (v1.2.0)
+
+- **Backward compatible history:** `Daily Solar Production` keeps the existing `_total_energy` `unique_id` suffix (it is backed by `queryPlantEnergyDay`). True cumulative generation is added separately as **Lifetime Solar Production** (`_energy_total`).
+- **Dynamic entities:** Optional plant, datalogger, warning, and inverter telemetry entities are registered only when your portal/device returns data on startup. Newly added devices or collectors are picked up on integration reload.
+- **Options flow:** Updating credentials in **Configure** now re-authenticates, persists the refreshed token, and reloads the integration automatically.
+- **Minimum HA version:** Requires Home Assistant **2024.12.0** or newer.
+- **Notable fixes in v1.2.0:** Registered and fixed **Last Updated** timestamp sensor, migrated sensors to `native_value`, switched `Solar Profit` to state class `TOTAL` with API-reported currency, reused Home Assistant's shared `aiohttp` session with 30s timeouts, bounded `ERR_NO_AUTH` retries, and added translations and duplicate-plant protection.
+
+## Troubleshooting
+
+Because white-label Shine Monitor portals expose different optional endpoints and telemetry field names, unsupported optional actions are skipped automatically after detection so core sensors continue updating normally.
+
+To inspect which endpoints or fields your portal returns, enable debug logging in `configuration.yaml`:
+
+```yaml
+logger:
+  default: info
+  logs:
+    custom_components.shine_monitor: debug
+```
 
 ## Screenshots
 
